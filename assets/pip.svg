@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Pip the penguin">
+  <ellipse cx="64" cy="121" rx="30" ry="4.5" fill="#000" opacity=".18"/>
+  <!-- flippers -->
+  <ellipse cx="27" cy="84" rx="9" ry="20" fill="#24335c" transform="rotate(22 27 84)"/>
+  <ellipse cx="101" cy="84" rx="9" ry="20" fill="#24335c" transform="rotate(-22 101 84)"/>
+  <!-- feet -->
+  <ellipse cx="51" cy="117" rx="11" ry="5" fill="#ffad42"/>
+  <ellipse cx="77" cy="117" rx="11" ry="5" fill="#ffad42"/>
+  <!-- body -->
+  <path d="M64 30c24 0 38 20 38 48 0 24-16 38-38 38S26 102 26 78c0-28 14-48 38-48z" fill="#24335c"/>
+  <path d="M64 50c16 0 25 14 25 31 0 18-10 29-25 29S39 99 39 81c0-17 9-31 25-31z" fill="#f6f9ff"/>
+  <!-- face -->
+  <path d="M64 42c-14 0-23 8-23 19 0 9 8 15 23 15s23-6 23-15c0-11-9-19-23-19z" fill="#f6f9ff"/>
+  <circle cx="54" cy="59" r="4.6" fill="#1a2440"/>
+  <circle cx="74" cy="59" r="4.6" fill="#1a2440"/>
+  <circle cx="55.6" cy="57.4" r="1.6" fill="#fff"/>
+  <circle cx="75.6" cy="57.4" r="1.6" fill="#fff"/>
+  <ellipse cx="46" cy="67" rx="5" ry="3" fill="#ff9fb8" opacity=".85"/>
+  <ellipse cx="82" cy="67" rx="5" ry="3" fill="#ff9fb8" opacity=".85"/>
+  <path d="M58.5 64.5h11l-5.5 6z" fill="#ffad42" stroke="#f08f1f" stroke-width="1.2" stroke-linejoin="round"/>
+  <!-- beanie -->
+  <g transform="rotate(-8 64 40)">
+    <path d="M34 45c-1-20 12-34 30-34s31 14 30 34z" fill="#f472b6"/>
+    <path d="M44 24c6 3 12 3 20 0s14-3 20 0" stroke="#fbcfe8" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M37 34c9 3 18 3 27 0s18-3 27 0" stroke="#fbcfe8" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <rect x="29" y="39" width="70" height="13" rx="6.5" fill="#fdf2f8"/>
+    <path d="M37 41v9M44 41v9M51 41v9M58 41v9M65 41v9M72 41v9M79 41v9M86 41v9M93 41v8" stroke="#f9a8d4" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="64" cy="9" r="9" fill="#fdf2f8" stroke="#f9a8d4" stroke-width="2"/>
+  </g>
+</svg>
