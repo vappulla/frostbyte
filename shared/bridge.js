@@ -1,5 +1,6 @@
 /*
- * Frostbyte ⇄ Claude bridge (extension side).
+ * Frostbyte ⇄ AI agent bridge (extension side). Works with any MCP client
+ * (Claude, Codex, Gemini CLI, Cursor, Copilot…) or plain HTTP scripts.
  *
  * A tiny local MCP server (mcp/frostbyte-mcp.mjs) lets Claude call tools like
  * add_task / complete_task / log_application. It queues those as "ops" on
@@ -33,6 +34,8 @@
     return topScore >= 0.34 ? top : null;
   }
 
+  const agentOf = op => String(op.agent || 'Claude').slice(0, 24);
+
   const VALID_STATUS = ['wishlist', 'applied', 'assessment', 'interview', 'offer', 'rejected'];
   const statusId = s => { const v = norm(s).replace(/ /g, ''); return VALID_STATUS.find(x => v.startsWith(x.slice(0, 5))) || (/(oa|test|assess|hackerrank)/.test(v) ? 'assessment' : /reject|declin/.test(v) ? 'rejected' : null); };
 
@@ -43,7 +46,7 @@
       case 'addTask': {
         const title = String(op.title || '').trim();
         if (!title) return 'skipped: empty task';
-        st.tasks.push({ id: Fr.uid(), title, priority: ['high', 'med', 'low'].includes(op.priority) ? op.priority : 'med', date: /^\d{4}-\d{2}-\d{2}$/.test(op.date || '') ? op.date : today, done: false, via: 'claude' });
+        st.tasks.push({ id: Fr.uid(), title, priority: ['high', 'med', 'low'].includes(op.priority) ? op.priority : 'med', date: /^\d{4}-\d{2}-\d{2}$/.test(op.date || '') ? op.date : today, done: false, via: agentOf(op) });
         return `Added task "${title}"`;
       }
       case 'complete': {
@@ -51,10 +54,10 @@
         const habits = st.habits.filter(h => !Fr.habitDone(st, h.id, today));
         const t = best(tasks, op.title, x => x.title);
         const h = !t && best(habits, op.title, x => x.title);
-        if (t) { t.done = true; t.doneOn = today; t.via = t.via || 'claude'; return `Checked off "${t.title}"`; }
+        if (t) { t.done = true; t.doneOn = today; t.via = t.via || agentOf(op); return `Checked off "${t.title}"`; }
         if (h) { Fr.toggleHabit(st, h.id, today); return `Checked off habit "${h.title}"`; }
         // nothing matched: record it as a finished task so the work still counts
-        st.tasks.push({ id: Fr.uid(), title: String(op.title).trim(), priority: 'med', date: today, done: true, doneOn: today, via: 'claude' });
+        st.tasks.push({ id: Fr.uid(), title: String(op.title).trim(), priority: 'med', date: today, done: true, doneOn: today, via: agentOf(op) });
         return `Logged "${op.title}" as done`;
       }
       case 'addJob': {
@@ -67,7 +70,7 @@
         st.jobs.push({
           id: Fr.uid(), company, role, status, location: op.location || '', link: /^https?:\/\//.test(op.link || '') ? op.link : '',
           applied: status === 'wishlist' ? '' : today, followUp: status === 'wishlist' ? '' : Fr.addDays(today, 7),
-          source: op.source || 'Other', salary: op.salary || '', notes: op.notes || '', updated: now, via: 'claude'
+          source: op.source || 'Other', salary: op.salary || '', notes: op.notes || '', updated: now, via: agentOf(op)
         });
         return `Logged ${company} – ${role} (${status})`;
       }
@@ -107,8 +110,8 @@
       tasks: Fr.tasksForDay(st, t).map(x => ({ title: x.title, done: !!x.done, priority: x.priority, carriedFrom: x.date < t ? x.date : null })),
       goals: st.goals.map(g => ({ title: g.title, current: Fr.goalCurrent(st, g), target: g.target, unit: g.unit, due: g.due })),
       jobs: [...st.jobs].sort((a, b) => (b.updated || '').localeCompare(a.updated || '')).slice(0, 80)
-        .map(j => ({ company: j.company, role: j.role, status: j.status, applied: j.applied, followUp: j.followUp, followUpDue: Fr.needsFollowUp(j) })),
-      stats: Fr.jobStats(st), breakInfo: Fr.breakInfo(st), progress: Fr.todayProgress(st)
+        .map(j => ({ company: j.company, role: j.role, status: j.status, visa: j.visa || '', applied: j.applied, followUp: j.followUp, followUpDue: Fr.needsFollowUp(j) })),
+      stats: Fr.jobStats(st), breakInfo: Fr.breakInfo(st), period: Fr.periodOf(st).name, progress: Fr.todayProgress(st)
     };
   }
 
@@ -148,7 +151,7 @@
           if (applied.has(op.id)) continue;
           applied.add(op.id);
           const text = applyOp(st, op);
-          log.push({ at: new Date().toISOString(), text, via: 'claude' });
+          log.push({ at: new Date().toISOString(), text, via: agentOf(op) });
         }
         st.activity = [...log.reverse(), ...(st.activity || [])].slice(0, 40);
         await Fr.save(st);
@@ -157,7 +160,7 @@
       await Fr.setKey(STATUS_KEY, { ok: true, lastSync: new Date().toISOString(), error: '', appliedIds: [...applied].slice(-300), lastApplied: log.length ? log[0].at : status.lastApplied || '' });
       return { ok: true, applied: log.length };
     } catch (e) {
-      const msg = e.name === 'AbortError' || /fetch/i.test(e.message) ? 'Claude connector not running' : e.message;
+      const msg = e.name === 'AbortError' || /fetch/i.test(e.message) ? 'Connector not running (start your AI agent)' : e.message;
       await Fr.setKey(STATUS_KEY, { ...status, ok: false, error: msg, lastTry: new Date().toISOString() });
       return { ok: false, error: msg };
     } finally { running = false; }

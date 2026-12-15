@@ -26,7 +26,7 @@
       .replace(/&nbsp;|&amp;|&#39;|&quot;|&lt;|&gt;/g, m => ({ '&nbsp;': ' ', '&amp;': '&', '&#39;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>' }[m]))
       .replace(/\s+/g, ' ').trim();
     const meta = n => (doc.querySelector(`meta[property="${n}"],meta[name="${n}"]`) || {}).content || '';
-    const out = { role: '', company: '', location: '', salary: '', posted: '', type: '', found: '', parts: null };
+    const out = { role: '', company: '', location: '', salary: '', posted: '', type: '', found: '', parts: null, desc: '' };
 
     // ---- 1. schema.org JobPosting ----
     const nodes = [];
@@ -67,6 +67,7 @@
         if (lo) out.salary = (hi && hi !== lo ? lo + '–' + hi : lo) + per;
       }
       out.posted = String(job.datePosted || '').slice(0, 10);
+      out.desc = clean(job.description).slice(0, 20000);
       out.type = [].concat(job.employmentType || []).join(', ').replace(/_/g, ' ').toLowerCase();
     }
 
@@ -93,8 +94,30 @@
       out.company = out.company || clean(meta('og:site_name'));
       if (!out.found && (out.role || out.company)) out.found = 'meta';
     }
+    if (!out.desc && doc.body) out.desc = clean(doc.body.innerText || doc.body.textContent || '').slice(0, 20000);
     return out;
   }
+
+  /* ---------- visa / work authorization ---------- */
+  // 'citizen' = citizenship or security clearance required, 'no' = no sponsorship, 'yes' = sponsors, '' = not mentioned
+  const VISA = {
+    citizen: /(u\.?s\.? citizen(ship)?\s*(is\s*|status\s*)?(required|only)|must (be|hold) (a )?u\.?s\.? citizen|only u\.?s\.? citizens|citizenship (is )?required|requires? u\.?s\.? citizenship|(active|current|existing)?\s*(secret|top secret|ts\/sci|ts\/sci with poly|public trust) (security )?clearance|security clearance (is )?(required|needed)|ability to (obtain|maintain) (a |an )?(u\.?s\.? )?(government |security )?clearance|eligib(le|ility) (for|to obtain) (a )?(security )?clearance|clearance required|\bitar\b|export[- ]control(led)?(regulations)?.{0,60}u\.?s\.? person|must be a u\.?s\.? person|\bu\.?s\.? persons? (only|status)|green card holders? only)/i,
+    no: /(no (visa |immigration |h-?1b )?sponsorship|not (be )?(able|eligible|offering|providing|sponsoring) (to )?(provide |offer |support )?(visa |immigration |employment )?(sponsorship|visas?)|(will|do|does|can|are|is) not (be )?(able to )?(provide|offer|sponsor|support)( (visa|immigration|work authorization|employment))?( sponsorship)?\b|without (the )?(need for |requiring )?(current or future |now or in the future,? )?(visa |immigration |employer )?sponsorship|not sponsor(ing)? (visas?|h-?1b|work)|sponsorship (is |will )?not (be )?(available|offered|provided|considered)|unable to (provide |offer )?sponsor|(must|should) (not require|be legally authorized to work in the (u\.?s\.?|united states) without))/i,
+    yes: /(visa sponsorship (is |will be )?(available|offered|provided|possible)|(we|company) (will |can |do |is able to )?sponsor (visas?|h-?1b|work)|sponsorship (is )?available|offers? (visa |h-?1b )?sponsorship|h-?1b (visa )?sponsorship (available|offered|provided)|open to sponsor|immigration support|\b(stem )?opt\b.{0,40}(welcome|eligible|accepted|encouraged|considered)|(welcome|accept|consider)s?.{0,40}\b(opt|cpt)\b|willing to sponsor)/i
+  };
+  function classifyVisa(text, field) {
+    const f = String(field || '').toLowerCase();
+    if (/citizenship is required|u\.?s\.? citizenship/.test(f)) return 'citizen';
+    if (/does not offer|no sponsorship/.test(f)) return 'no';
+    if (/offers sponsorship/.test(f)) return 'yes';
+    const t = String(text || '');
+    if (!t) return '';
+    if (VISA.citizen.test(t)) return 'citizen';
+    if (VISA.no.test(t)) return 'no';
+    if (VISA.yes.test(t)) return 'yes';
+    return '';
+  }
+  const VISA_LABEL = { yes: '🛂 Sponsors visa', no: '🚫 No sponsorship', citizen: '🇺🇸 Citizens / clearance only' };
 
   /* ---------- URL heuristics ---------- */
   const nice = s => decodeURIComponent(s || '').replace(/[-_+]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim();
@@ -123,13 +146,20 @@
     } else if (host === 'jobs.ashbyhq.com') {
       r.ats = 'ashby'; r.atsCompany = seg[0]; r.jobId = seg[1] || '';
     } else if ((m = host.match(/^([^.]+)\.wd\d+\.myworkdayjobs\.com$/))) {
-      r.ats = 'workday'; r.atsCompany = m[1];
+      r.ats = 'workday';
+      const site = seg.find(s => !/^[a-z]{2}(-[a-z]{2})?$/i.test(s) && s !== 'job' && s !== 'details');
+      r.atsCompany = site ? host + '/' + site : '';
+      r.company = nice(m[1]);
+    } else if ((m = host.match(/^([^.]+)\.bamboohr\.com$/))) {
+      r.ats = 'bamboohr'; r.atsCompany = m[1];
+    } else if ((m = host.match(/^([^.]+)\.recruitee\.com$/))) {
+      r.ats = 'recruitee'; r.atsCompany = m[1];
     } else if (host === 'jobs.smartrecruiters.com' || host === 'apply.workable.com') {
       r.ats = host.includes('workable') ? 'workable' : 'smartrecruiters'; r.atsCompany = seg[0];
     }
 
-    if (r.atsCompany) r.company = nice(r.atsCompany);
-    else if (r.source === 'Company site') {
+    if (r.atsCompany && !r.company) r.company = nice(r.atsCompany.split('/')[0].split('.')[0]);
+    else if (!r.company && r.source === 'Company site') {
       const parts = host.split('.');
       const core = parts.length > 2 ? parts[parts.length - 2] : parts[0];
       if (!/^(google|icims|taleo|jobvite|bamboohr|ultipro|paylocity|adp|oraclecloud|successfactors|co|com)$/.test(core)) r.company = nice(core);
@@ -152,20 +182,20 @@
     const co = encodeURIComponent(info.atsCompany);
     if (info.ats === 'greenhouse' && info.jobId) {
       const j = await getJson(`https://boards-api.greenhouse.io/v1/boards/${co}/jobs/${encodeURIComponent(info.jobId)}`);
-      if (j && j.title) return { role: j.title, company: j.company_name || '', location: (j.location && j.location.name) || '', via: 'Greenhouse' };
+      if (j && j.title) return { role: j.title, company: j.company_name || '', location: (j.location && j.location.name) || '', desc: String(j.content || '').replace(/&lt;|&gt;|&amp;|&quot;|&#39;/g, ' ').replace(/<[^>]+>/g, ' '), via: 'Greenhouse' };
     }
     if (info.ats === 'lever' && info.jobId) {
       const j = await getJson(`https://api.lever.co/v0/postings/${co}/${encodeURIComponent(info.jobId)}`);
       if (j && j.text) {
         const c = j.categories || {};
         const loc = [j.workplaceType === 'remote' ? 'Remote' : '', c.location].filter(Boolean).join(' · ');
-        return { role: j.text, location: loc, type: (c.commitment || '').toLowerCase(), via: 'Lever' };
+        return { role: j.text, location: loc, type: (c.commitment || '').toLowerCase(), desc: j.descriptionPlain || '', via: 'Lever' };
       }
     }
     if (info.ats === 'ashby' && info.jobId) {
       const b = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${co}`);
       const j = b && (b.jobs || []).find(x => x.id === info.jobId);
-      if (j) return { role: j.title, location: [j.isRemote ? 'Remote' : '', j.location].filter(Boolean).join(' · '), type: (j.employmentType || '').toLowerCase(), via: 'Ashby' };
+      if (j) return { role: j.title, location: [j.isRemote ? 'Remote' : '', j.location].filter(Boolean).join(' · '), type: (j.employmentType || '').toLowerCase(), desc: j.descriptionPlain || '', via: 'Ashby' };
     }
     return null;
   }
@@ -210,7 +240,7 @@
       role: pick('role'), company: pick('company'), location: pick('location'), salary: pick('salary'),
       source: (info && info.source) || 'Company site', link: (info && info.link) || ''
     };
-    const extra = { posted: (page && page.posted) || '', type: (page && page.type) || (ats && ats.type) || '' };
+    const extra = { posted: (page && page.posted) || '', type: (page && page.type) || (ats && ats.type) || '', visa: classifyVisa((page && page.desc) || (ats && ats.desc) || '') };
     const via = page && page.found === 'schema' ? 'the job posting' : ats ? ats.via : page ? 'the page title' : 'the link';
     const quality = fields.role && fields.company ? 'full' : fields.company || fields.role ? 'partial' : 'none';
     return { fields, extra, via, quality };
@@ -228,5 +258,5 @@
     return !!i && (!!i.ats || /\/(jobs?|careers?|positions?|openings?|postings?|vacanc|requisition)|jobs\/view|viewjob|jk=|gh_jid=/i.test(i.link));
   };
 
-  global.FrostJobs = { extractFromDoc, fromUrl, fromAts, fromPage, merge, lookup, canReadPages, requestPageAccess, looksLikeJobUrl, isExt };
+  global.FrostJobs = { classifyVisa, VISA_LABEL, extractFromDoc, fromUrl, fromAts, fromPage, merge, lookup, canReadPages, requestPageAccess, looksLikeJobUrl, isExt };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -248,3 +248,8 @@ select.input option { background: var(--surface-solid); color: var(--text); }
 .linkish { border: 0; background: none; padding: 0; color: var(--c1); font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .af-flash { animation: afflash 1.2s ease; }
 @keyframes afflash { 0%, 30% { border-color: var(--c1); box-shadow: 0 0 0 4px rgba(var(--c1-rgb), .22); background: rgba(var(--c1-rgb), .08); } }
+.snow i.g { width: auto; height: auto; background: none; border-radius: 0; font-size: var(--s); line-height: 1; animation-name: fallSpin; }
+@keyframes fallSpin { 0% { transform: translate(0, 0) rotate(0deg); } 100% { transform: translate(var(--x, 30px), 105vh) rotate(540deg); } }
+
+.visa-yes { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); background: color-mix(in srgb, var(--good) 12%, transparent); }
+.visa-no, .visa-citizen { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 10%, transparent); }

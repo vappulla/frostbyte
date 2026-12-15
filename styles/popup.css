@@ -59,3 +59,4 @@ body { min-height: 480px; max-height: 600px; overflow-x: hidden; }
 .feed-chip { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; cursor: pointer; font-size: 13px; padding: 11px 14px !important; color: var(--text); }
 .feed-chip span { margin-left: auto; color: var(--c1); font-weight: 700; }
 .feed-chip:hover { border-color: rgba(var(--c1-rgb), .5); }
+.detect-txt em { font-style: normal; justify-self: start; margin-top: 4px; font-size: 11px; padding: 1px 8px; border-radius: 99px; border: 1px solid; }

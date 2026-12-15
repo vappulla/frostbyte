@@ -4,11 +4,11 @@
 
 # Frostbyte ❄️
 
-**A cozy productivity hub for students: daily habits, winter break goals, a job tracker with link auto-fill, a resume-matched daily job feed, and a Claude (MCP) connector, all in one Chrome extension.**
+**A cozy productivity hub for students: daily habits, goals for every semester and break, a job tracker with link auto-fill, a resume-matched daily job feed, and an AI agent (MCP) connector for Claude, Codex, Gemini, Cursor and more, all in one Chrome extension.**
 
 Vanilla JavaScript · Chrome Manifest V3 · Zero dependencies · 100% local & private
 
-[Live demo](#-run-it-as-a-website-github-pages) · [Install](#-install-the-chrome-extension) · [Features](#-features) · [Claude connector](mcp/README.md) · [Architecture](#-architecture)
+[Live demo](#-run-it-as-a-website-github-pages) · [Install](#-install-the-chrome-extension) · [Features](#-features) · [AI agent connector](mcp/README.md) · [Architecture](#-architecture)
 
 <img src="docs/today.png" alt="Frostbyte dashboard, Today view" width="880">
 
@@ -23,13 +23,16 @@ Click the penguin (or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) to get
 
 <img src="docs/popup.png" alt="Popup" width="300">
 
+### 🗓 Any season: semesters, breaks or your own
+Pick **Winter Break ❄️, Spring Semester 🌸, Summer Break ☀️, Fall Semester 🍂**, or a **custom** season (co-op term, thesis sprint…) with your own name, emoji and dates. The countdown, labels and goal deadlines follow it, the falling effect changes (snow, petals, sparkles, leaves), and each preset offers a matching theme.
+
 ### ☀️ Today: habits + tasks
 - **Daily habits** reset every morning and build 🔥 **streaks**
 - **One-off tasks** with priorities. Unfinished tasks **carry over** to the next day automatically
 - **Consistency heatmap** showing the last 4 weeks of habit completion
-- A **winter break countdown** showing how far through your break you are
+- A **season countdown** showing how far through your semester or break you are
 
-### 🎯 Winter break goals
+### 🎯 Season goals
 - Measurable goals (target + unit + deadline) with one-click **+ / −** progress
 - **Pace tracking** tells you whether you're *on pace* or *behind* based on time elapsed
 - **Auto-tracked goals**: link a goal (e.g. "Send 40 applications") to the Job Tracker and it updates itself
@@ -52,21 +55,31 @@ Click the penguin (or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) to get
 ### 🔎 Daily job feed, matched to your resume
 - Upload your resume (PDF or text). Skills and target roles are extracted **on your device**
 - Every day the background worker scans reputable sources and ranks new postings with a **match score** based on role fit, level fit (internships + new grad by default), skill overlap and location
-- Save a match to your tracker in one click, hide ones you don't want, and get a toolbar badge when new strong matches arrive
+- **Nothing gets lost:** every match lands in a **Job Inbox** (tabs: New · Inbox · Saved · Applied) and stays there until you save, apply or dismiss it, even after later refreshes. Matches are grouped by the day they were found, shown 25 at a time, capped at 400, and auto-expire after 30 days (configurable). Postings that disappear from their source are tagged *may be closed*
+- Click **Apply ↗**, come back, and the card asks *"Applied?"*. One tap moves it into your tracker with a follow-up set for a week later
+- **Variety built in:** at most 2 roles per company are shown at a time ("+N more at Palantir" expands the rest), up to 25 per company are kept, and source chips (🐙 GitHub lists, 🏢 Company boards, The Muse, Remotive) let you browse one source at a time
+- Toolbar badge when new strong matches arrive, and **Dismiss below 50%** to clean up in one click
+- **Visa sponsorship detection for international students:** every posting is read for work-authorization language and tagged **🛂 Sponsors visa** ("visa sponsorship available", "OPT/CPT welcome", "we sponsor H-1B"), **🚫 No sponsorship** ("unable to sponsor", "authorized to work without sponsorship"), or **🇺🇸 Citizens / clearance only** ("U.S. citizenship required", Secret/TS/SCI clearance, ITAR / U.S. person). Pick *I need visa sponsorship* or *Hide citizenship/clearance-only jobs* and those roles are filtered out (with a "show them" toggle). It also works in the tracker and the popup when you paste a link or save a job from a page. Postings that say nothing stay visible, since most don't mention it
 - **Scam filter** drops postings with classic red flags (upfront fees, "interview on Telegram", check deposits)
 
 **Sources (all free, no API keys, reputable only):**
 
 | Source | What it is | Why it's trustworthy |
 |---|---|---|
-| Company career boards on [Greenhouse](https://www.greenhouse.com), [Lever](https://www.lever.co), [Ashby](https://www.ashbyhq.com) | Official job boards run by the employers themselves. Follows Stripe, Figma, Airbnb, Discord, Robinhood, Palantir, Ramp, Linear and OpenAI by default, and you can follow any other company by pasting one of its job links | Postings come **directly from the employer** |
+| Company careers sites on **Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Workable, BambooHR and Recruitee** | Official job boards run by the employers themselves. A built-in, searchable directory of **4,000+ companies** (NVIDIA, Intel, Adobe, Cisco, Capital One, SpaceX, Anthropic…) lets you follow any of them in one click, or paste any job link to follow that company | Postings come **directly from the employer** |
+| [SimplifyJobs New-Grad](https://github.com/SimplifyJobs/New-Grad-Positions) & [Internship](https://github.com/SimplifyJobs/Summer2027-Internships) lists on GitHub | The open-source lists most CS students use, with thousands of active roles, categorized (Software, AI/ML/Data, Hardware, Product, Quant) | Maintained daily by Simplify and student contributors, and every entry links to the **employer's own application page** |
 | [The Muse](https://www.themuse.com) | Established career site with internship and entry-level filters (US-heavy) | Partners directly with employers |
 | [Remotive](https://remotive.com) | Long-running remote-jobs board | Listings are **hand-reviewed** before publishing |
 
 <img src="docs/feed.png" alt="Job feed matched to a resume" width="880">
 
-### 🤖 Connect Claude (MCP)
-A zero-dependency [MCP server](mcp/README.md) lets Claude Desktop or Claude Code update Frostbyte while you work. It can check off a task when you finish it together, log the application you just sent, add progress to a goal, or tell you what's left today. Claude's changes are tagged 🤖 in the UI. Everything stays on your machine and is protected by a secret connection code. [Setup guide →](mcp/README.md)
+### 💙 Encouragement built in
+Job hunting is hard. Whenever an application moves stage, Pip pops up with a message: confetti for **Applied**, "you passed the resume screen!" for **Assessment**, a big celebration for **Interview** and **Offer**, and a gentle, uplifting note for **Rejected** (with falling hearts instead of confetti, plus a reminder of the progress you've made). Milestones like your 1st, 10th and 50th application get called out too. It works from the tracker, the feed, the popup, and when Claude logs updates for you. You can turn it off in Settings.
+
+<img src="docs/cheer.png" alt="Encouraging pop-up after landing an interview" width="880">
+
+### 🤖 Connect any AI agent (MCP)
+A zero-dependency [MCP server](mcp/README.md) lets your AI assistant update Frostbyte while you work. It works with **Claude (Desktop & Code), Codex, Gemini CLI, Cursor, VS Code Copilot, Windsurf, Cline** and other MCP clients, plus a small local HTTP API for scripts. The agent can check off a task when you finish it together, log the application you just sent, add progress to a goal, or tell you what's left today. Every change is tagged with the agent that made it (🤖 Cursor, 🤖 Gemini…). Several agents can be connected at once, and everything stays on your machine behind a secret connection code. [Setup guide →](mcp/README.md)
 
 <img src="docs/claude.png" alt="Changes from Claude in Frostbyte" width="880">
 
@@ -119,8 +132,9 @@ frostbyte/
 ├── shared/jobparse.js   # Job link auto-fill: JSON-LD JobPosting, ATS APIs, URL heuristics
 ├── shared/feed.js       # Daily job feed: sources, resume skill extraction, match scoring, scam filter
 ├── shared/bridge.js     # Applies Claude's queued changes + sends dashboard snapshots back
+├── shared/cheer.js      # Encouraging pop-ups + confetti when applications change stage
 ├── background.js        # Service worker: daily feed alarm, toolbar badge, Claude sync every 30s
-├── mcp/                 # Zero-dependency MCP server for Claude Desktop / Claude Code
+├── mcp/                 # Zero-dependency MCP server for any MCP agent + local HTTP API
 ├── lib/pdfjs/           # Mozilla pdf.js (Apache-2.0) for reading PDF resumes locally
 ├── styles/
 │   ├── theme.css        # Design tokens for 6 themes + shared components
@@ -138,8 +152,9 @@ frostbyte/
 - **MV3-compliant.** No inline scripts or `eval`. Events use delegation via `data-act` attributes, and the only permission is `storage`.
 - **Accessible.** Semantic landmarks, ARIA labels on icon buttons, visible focus rings, keyboard support (<kbd>N</kbd> = new item, <kbd>Esc</kbd> closes dialogs, <kbd>Enter</kbd> opens job cards), and `prefers-reduced-motion` support.
 - **Layered auto-fill.** Job data is merged from the most to the least reliable source: structured JobPosting data → ATS API → page title patterns (e.g. "Company hiring Role in City | LinkedIn") → URL (ATS slug or domain). Fields you've typed yourself are never overwritten. The extractor is one self-contained function, so the same code runs on fetched HTML (`DOMParser`) and inside the live tab (`chrome.scripting`).
+- **Persistent, bounded inbox.** Each scan is merged into an archive keyed by posting ID (first seen / last seen), so refreshes add rather than replace. The tracker is the single source of truth for Saved/Applied, so the two views can't disagree, and retention rules keep storage small.
 - **Explainable matching.** Each score is the sum of visible signals (role match, level match, matched skills, location), and the reasons appear as chips on every card, so you can see why a job ranked high.
-- **Local-first agent integration.** Claude never touches Chrome directly. It enqueues intent ("complete *resume*"), and the extension resolves it against real data with fuzzy matching, so ops are idempotent (deduplicated by ID) and every change is shown in the UI.
+- **Local-first, agent-agnostic integration.** Built on the open MCP standard, so one connector serves every agent. Agents never touch Chrome directly. It enqueues intent ("complete *resume*"), and the extension resolves it against real data with fuzzy matching, so ops are idempotent (deduplicated by ID) and every change is shown in the UI.
 - **Least privilege.** Host access is optional and requested at the moment it's needed, not at install.
 - **Derived data, not duplicated data.** Streaks, pace, response rate and auto-tracked goals are computed from the raw data, never stored, so they can't drift out of sync.
 

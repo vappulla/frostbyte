@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /*
- * Frostbyte MCP connector — lets Claude update your Frostbyte popup.
+ * Frostbyte MCP connector — lets any MCP-capable AI agent (Claude, Codex,
+ * Gemini CLI, Cursor, VS Code Copilot, Windsurf, Cline…) update your Frostbyte popup.
  *
  * Zero dependencies (Node 18+). Two halves in one process:
  *   1. An MCP server over stdio, so Claude Desktop / Claude Code can call tools
@@ -31,21 +32,31 @@ const TOKEN = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
 /* ---------------- setup helper ---------------- */
 if (process.argv.includes('--setup')) {
   const self = fileURLToPath(import.meta.url);
-  const cfg = { mcpServers: { frostbyte: { command: 'node', args: [self] } } };
+  const json = key => JSON.stringify({ [key]: { frostbyte: { command: 'node', args: [self] } } }, null, 2).replace(/\n/g, '\n   ');
   console.log(`
-❄  Frostbyte connector setup
+❄  Frostbyte connector setup (works with any MCP-capable AI agent)
 
-1) Your connection code (paste it in Frostbyte → Settings → Connect Claude):
+1) Your connection code (paste it in Frostbyte → Settings → Connect an AI agent):
 
      ${TOKEN}
 
-2) Claude Desktop: Settings → Developer → Edit Config, and add:
+2) Add Frostbyte to your agent (pick yours):
 
-${JSON.stringify(cfg, null, 2)}
+   • Claude Code        claude mcp add frostbyte -- node "${self}"
+   • Codex (OpenAI)     codex mcp add frostbyte -- node "${self}"
+   • Gemini CLI         gemini mcp add frostbyte node "${self}"
+   • Claude Desktop     Settings → Developer → Edit Config, merge:
+   ${json('mcpServers')}
+   • Cursor             ~/.cursor/mcp.json   (same "mcpServers" block as Claude Desktop)
+   • Windsurf           ~/.codeium/windsurf/mcp_config.json   (same "mcpServers" block)
+   • VS Code / Copilot  .vscode/mcp.json, merge:
+   ${json('servers')}
 
-   Claude Code instead:  claude mcp add frostbyte -- node "${self}"
+   No MCP? Any script or agent can use the local API instead (see mcp/README.md):
+     curl -H "X-Frostbyte-Token: ${TOKEN}" -H "Content-Type: application/json" \\
+          -d '{"op":{"type":"addTask","title":"Prep for interview"}}' http://127.0.0.1:${PORT}/op
 
-3) Restart Claude. Ask it: "What's on my Frostbyte list today?"
+3) Restart your agent and ask: "What's on my Frostbyte list today?"
 `);
   process.exit(0);
 }
@@ -69,7 +80,12 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true, app: 'frostbyte-bridge', pending: data.ops.length });
     if (req.method === 'GET' && req.url === '/ops') return send(200, { ops: data.ops });
     if (req.method === 'GET' && req.url === '/snapshot') return send(200, { snapshot: data.snapshot, results: data.results });
-    if (req.method === 'POST' && req.url === '/op') { data.ops.push(json.op); persist(); return send(200, { ok: true }); }
+    if (req.method === 'POST' && req.url === '/op') {
+      const allowed = ['addTask', 'complete', 'addJob', 'jobStatus', 'goal', 'addHabit'];
+      if (!json.op || !allowed.includes(json.op.type)) return send(400, { error: 'op.type must be one of ' + allowed.join(', ') });
+      const op = { id: json.op.id || crypto.randomUUID(), at: new Date().toISOString(), agent: json.op.agent || 'Script', ...json.op };
+      data.ops.push(op); persist(); return send(200, { ok: true, id: op.id });
+    }
     if (req.method === 'POST' && req.url === '/sync') {
       const ack = new Set(json.ack || []);
       data.ops = data.ops.filter(o => !ack.has(o.id));
@@ -97,7 +113,7 @@ function peer(method, p, body) {
   });
 }
 async function enqueue(op) {
-  op = { id: crypto.randomUUID(), at: new Date().toISOString(), ...op };
+  op = { id: crypto.randomUUID(), at: new Date().toISOString(), agent, ...op };
   if (isPrimary) { data.ops.push(op); persist(); } else await peer('POST', '/op', { op });
   return op;
 }
@@ -106,15 +122,31 @@ async function getSnapshot() {
   try { return await peer('GET', '/snapshot'); } catch { return data; }
 }
 
+/* ---------------- which agent is calling ---------------- */
+let agent = 'AI agent';
+function friendlyAgent(name = '') {
+  const n = String(name).toLowerCase();
+  if (/claude/.test(n)) return 'Claude';
+  if (/cursor/.test(n)) return 'Cursor';
+  if (/gemini/.test(n)) return 'Gemini';
+  if (/codex|openai/.test(n)) return 'Codex';
+  if (/copilot|visual studio code|vscode/.test(n)) return 'Copilot';
+  if (/windsurf|codeium/.test(n)) return 'Windsurf';
+  if (/cline/.test(n)) return 'Cline';
+  if (/zed/.test(n)) return 'Zed';
+  if (/goose/.test(n)) return 'Goose';
+  return name ? String(name).slice(0, 24) : 'AI agent';
+}
+
 /* ---------------- tools ---------------- */
 const STATUS = ['wishlist', 'applied', 'assessment', 'interview', 'offer', 'rejected'];
 const TOOLS = [
-  { name: 'get_today', description: "Read the user's Frostbyte dashboard: today's habits and tasks (done or not), winter break goals, recent job applications and follow-ups due. Use this before deciding what to work on or to report progress.", inputSchema: { type: 'object', properties: {} } },
+  { name: 'get_today', description: "Read the user's Frostbyte dashboard: today's habits and tasks (done or not), goals for the current season (semester or break), recent job applications and follow-ups due. Use this before deciding what to work on or to report progress.", inputSchema: { type: 'object', properties: {} } },
   { name: 'add_task', description: "Add a task to the user's Frostbyte list for today (or a given date).", inputSchema: { type: 'object', properties: { title: { type: 'string' }, priority: { type: 'string', enum: ['high', 'med', 'low'] }, date: { type: 'string', description: 'YYYY-MM-DD, defaults to today' } }, required: ['title'] } },
   { name: 'complete_task', description: "Check off a task or daily habit in Frostbyte when the user has finished it (e.g. after you helped them finish their resume, or solved a coding problem together). Matches by title loosely. If nothing matches, it is logged as a completed task.", inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'What was completed, close to the task wording' } }, required: ['title'] } },
   { name: 'log_application', description: 'Record a job application in the Frostbyte job tracker (or update it if it already exists). A follow-up reminder is set for 7 days later.', inputSchema: { type: 'object', properties: { company: { type: 'string' }, role: { type: 'string' }, status: { type: 'string', enum: STATUS }, link: { type: 'string' }, location: { type: 'string' }, salary: { type: 'string' }, notes: { type: 'string' } }, required: ['company', 'role'] } },
   { name: 'update_application', description: 'Move an existing application to a new stage, e.g. after the user got an interview invite or an offer.', inputSchema: { type: 'object', properties: { company: { type: 'string' }, role: { type: 'string' }, status: { type: 'string', enum: STATUS } }, required: ['company', 'status'] } },
-  { name: 'update_goal', description: "Move a winter break goal forward (default +1), or set its value. E.g. after solving 3 LeetCode problems: delta 3 on 'Solve 50 coding problems'.", inputSchema: { type: 'object', properties: { goal: { type: 'string' }, delta: { type: 'number' }, set: { type: 'number' } }, required: ['goal'] } },
+  { name: 'update_goal', description: "Move one of the user's season goals forward (default +1), or set its value. E.g. after solving 3 LeetCode problems: delta 3 on 'Solve 50 coding problems'.", inputSchema: { type: 'object', properties: { goal: { type: 'string' }, delta: { type: 'number' }, set: { type: 'number' } }, required: ['goal'] } },
   { name: 'add_habit', description: 'Add a new daily habit that resets every morning.', inputSchema: { type: 'object', properties: { title: { type: 'string' }, emoji: { type: 'string' } }, required: ['title'] } }
 ];
 
@@ -136,8 +168,8 @@ async function callTool(name, a = {}) {
       L.push('', `Job search: ${s.stats.total} applications, ${s.stats.active} in progress, ${s.stats.interviews} interviews, ${s.stats.offers} offers, ${s.stats.week} this week.`);
       if (due.length) L.push('Follow-ups due: ' + due.map(j => `${j.company} (${j.role})`).join('; '));
       L.push('Recent applications: ' + s.jobs.slice(0, 8).map(j => `${j.company} – ${j.role} [${j.status}]`).join('; '));
-      if (s.breakInfo?.phase === 'during') L.push(`Winter break: ${s.breakInfo.left} days left.`);
-      if (results.length) L.push('', 'Recent changes from Claude: ' + results.slice(0, 5).map(r => r.text).join('; '));
+      if (s.breakInfo?.phase === 'during') L.push(`${s.period || 'Current season'}: ${s.breakInfo.left} days left.`);
+      if (results.length) L.push('', 'Recent changes from AI agents: ' + results.slice(0, 5).map(r => r.text).join('; '));
       return L.join('\n');
     }
     case 'add_task': await enqueue({ type: 'addTask', title: a.title, priority: a.priority, date: a.date }); return `Queued task "${a.title}". ${QUEUED}`;
@@ -156,7 +188,8 @@ async function handle(msg) {
   const { id, method, params } = msg;
   if (id === undefined) return; // notification
   try {
-    if (method === 'initialize') return out({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'frostbyte', version: '1.1.0' }, instructions: 'Frostbyte is the user\'s personal task, goal and job-application tracker. When the user finishes something you helped with, call complete_task or update_goal. Log applications they mention with log_application. Call get_today to see what is left.' } });
+    if (method === 'initialize') agent = friendlyAgent(params?.clientInfo?.title || params?.clientInfo?.name);
+    if (method === 'initialize') return out({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'frostbyte', version: '1.2.0' }, instructions: 'Frostbyte is the user\'s personal task, goal and job-application tracker (a Chrome extension). When the user finishes something you helped with, call complete_task or update_goal. Log applications they mention with log_application. Call get_today to see what is left.' } });
     if (method === 'ping') return out({ jsonrpc: '2.0', id, result: {} });
     if (method === 'tools/list') return out({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
     if (method === 'tools/call') {

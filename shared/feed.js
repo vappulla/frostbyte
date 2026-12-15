@@ -5,6 +5,7 @@
  *   • Companies you follow on Greenhouse / Lever / Ashby (public job-board APIs)
  *   • The Muse (entry-level + internships, US-heavy)
  *   • Remotive (remote jobs)
+ *   • SimplifyJobs new-grad + internship lists on GitHub (community-maintained, daily)
  *
  * Your resume never leaves your computer: skills are extracted locally and each
  * posting is scored locally. Runs in the background service worker once a day,
@@ -54,9 +55,9 @@
   ];
 
   const LEVELS = {
-    student: { good: /\b(intern(ship)?|co-?op|new grad(uate)?|university grad|graduate|entry[- ]level|junior|jr\.?|associate|early career|campus|residency)\b/i, label: 'Internships + new grad' },
+    student: { good: /\b(intern(ship)?|co-?op|new (college )?grad(uate)?|college grad(uate)?|university grad(uate)?|grad|graduate|entry[- ]level|junior|jr\.?|associate|early (career|talent)|campus|residency|class of 20\d\d|20(2[6-9]) start|\bI\b(?!\w))\b/i, label: 'Internships + new grad' },
     intern: { good: /\b(intern(ship)?|co-?op|summer (20\d\d|analyst|associate))\b/i, label: 'Internships' },
-    newgrad: { good: /\b(new grad(uate)?|university grad|graduate|entry[- ]level|junior|jr\.?|associate|early career|campus|\bI\b(?!\w))\b/i, label: 'New grad / entry' },
+    newgrad: { good: /\b(new (college )?grad(uate)?|college grad(uate)?|university grad(uate)?|grad|graduate|entry[- ]level|junior|jr\.?|associate|early (career|talent)|campus|class of 20\d\d|20(2[6-9]) start|\bI\b(?!\w))\b/i, label: 'New grad / entry' },
     entry: { good: /\b(entry[- ]level|junior|jr\.?|associate|\bI\b(?!\w)|\bII\b)\b/i, label: 'Early career (0–2 yrs)' },
     any: { good: null, label: 'Any level' }
   };
@@ -94,6 +95,38 @@
   }
   const toDay = d => { if (!d) return ''; const x = new Date(typeof d === 'number' && d < 1e12 ? d * 1000 : d); return isNaN(x) ? '' : x.toISOString().slice(0, 10); };
 
+  const GH_LISTS = {
+    newgrad: { url: 'https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json', pre: 'sg', source: 'New-grad list · GitHub' },
+    intern: { url: 'https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json', pre: 'si', source: 'Internship list · GitHub' }
+  };
+  async function githubList(which, p) {
+    const L = GH_LISTS[which];
+    let list;
+    try { list = await getJson(L.url, 90000); }
+    catch (e) { await new Promise(r => setTimeout(r, 1500)); list = await getJson(L.url, 90000); } // one retry
+    const cutoff = Date.now() / 1000 - (p.maxAgeDays || 14) * 86400;
+    return (Array.isArray(list) ? list : []).filter(x => x.active && x.is_visible !== false && (x.date_posted || 0) >= cutoff).map(x => {
+      const locs = x.locations || [];
+      return {
+        id: L.pre + ':' + x.id, title: x.title, company: x.company_name, url: x.url, posted: toDay(x.date_posted),
+        location: locs.slice(0, 2).join(' · ') + (locs.length > 2 ? ` +${locs.length - 2}` : ''),
+        category: x.category || '', sponsorField: x.sponsorship || '',
+        text: '', curated: which, source: L.source
+      };
+    });
+  }
+
+  // "Posted Today" / "Posted Yesterday" / "Posted 3 Days Ago" / "Posted 30+ Days Ago"
+  function workdayDate(s) {
+    const t = String(s || '').toLowerCase();
+    const d = new Date();
+    if (/today/.test(t)) return toDay(d);
+    if (/yesterday/.test(t)) { d.setDate(d.getDate() - 1); return toDay(d); }
+    const m = t.match(/(\d+)\+?\s*days?/);
+    if (m) { d.setDate(d.getDate() - Number(m[1])); return toDay(d); }
+    return '';
+  }
+
   const SOURCES = {
     async greenhouse(c) {
       const j = await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c.slug)}/jobs?content=true`);
@@ -118,6 +151,63 @@
         text: x.descriptionPlain || toText(x.descriptionHtml), salary: x.compensation?.compensationTierSummary || '', source: c.name + ' · Ashby'
       }));
     },
+    // Workday: the public "cxs" search API its own career sites use. slug = "<host>/<site>"
+    async workday(c, p) {
+      const [host, site] = c.slug.split('/');
+      const tenant = host.split('.')[0];
+      const terms = [...new Set([(p.roles && p.roles[0]) || 'software', p.level === 'intern' ? 'intern' : p.level === 'any' ? '' : 'new grad'])].filter(t => t !== undefined);
+      const out = [];
+      for (const term of terms) {
+        for (const offset of [0, 20]) {
+          const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+          let j;
+          try {
+            const r = await fetch(`https://${host}/wday/cxs/${tenant}/${site}/jobs`, { method: 'POST', signal: ctl.signal, credentials: 'omit', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ appliedFacets: {}, limit: 20, offset, searchText: term }) });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            j = await r.json();
+          } finally { clearTimeout(t); }
+          const list = j.jobPostings || [];
+          for (const x of list) out.push({
+            id: 'wd:' + tenant + ':' + (x.bulletFields && x.bulletFields[0] || x.externalPath), title: x.title, company: c.name,
+            location: x.locationsText || '', url: `https://${host}/${site}${x.externalPath}`, posted: workdayDate(x.postedOn), text: '', source: c.name + ' · Workday'
+          });
+          if (list.length < 20) break;
+        }
+      }
+      return out;
+    },
+    async smartrecruiters(c) {
+      const j = await getJson(`https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(c.slug)}/postings?limit=100`);
+      return (j.content || []).map(x => ({
+        id: 'sr:' + x.id, title: x.name, company: (x.company && x.company.name) || c.name, url: `https://jobs.smartrecruiters.com/${encodeURIComponent(c.slug)}/${x.id}`,
+        location: [x.location && x.location.remote ? 'Remote' : '', [x.location && x.location.city, x.location && x.location.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '),
+        posted: toDay(x.releasedDate), text: '', source: c.name + ' · SmartRecruiters'
+      }));
+    },
+    async workable(c) {
+      const j = await getJson(`https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(c.slug)}?details=true`);
+      return (j.jobs || []).map(x => ({
+        id: 'wk:' + (x.shortcode || x.id), title: x.title, company: j.name || c.name, url: x.url || x.shortlink || `https://apply.workable.com/${c.slug}/j/${x.shortcode}/`,
+        location: [x.telecommuting ? 'Remote' : '', [x.city, x.state].filter(Boolean).join(', ')].filter(Boolean).join(' · '),
+        posted: toDay(x.published_on || x.created_at), text: toText(x.description), source: c.name + ' · Workable'
+      }));
+    },
+    async bamboohr(c) {
+      const j = await getJson(`https://${encodeURIComponent(c.slug)}.bamboohr.com/careers/list`);
+      return (j.result || []).map(x => ({
+        id: 'bh:' + c.slug + ':' + x.id, title: x.jobOpeningName, company: c.name, url: `https://${c.slug}.bamboohr.com/careers/${x.id}`,
+        location: [x.isRemote ? 'Remote' : '', x.location ? [x.location.city, x.location.state].filter(Boolean).join(', ') : ''].filter(Boolean).join(' · '),
+        posted: '', text: '', source: c.name + ' · BambooHR'
+      }));
+    },
+    async recruitee(c) {
+      const j = await getJson(`https://${encodeURIComponent(c.slug)}.recruitee.com/api/offers/`);
+      return (j.offers || []).map(x => ({
+        id: 'rc:' + x.id, title: x.title, company: x.company_name || c.name, url: x.careers_url,
+        location: [x.remote ? 'Remote' : '', x.location].filter(Boolean).join(' · '), posted: toDay(x.published_at || x.created_at),
+        text: toText(x.description) + ' ' + toText(x.requirements), source: c.name + ' · Recruitee'
+      }));
+    },
     async themuse(p) {
       const lv = p.level === 'intern' ? ['Internship'] : p.level === 'any' ? ['Internship', 'Entry Level', 'Mid Level'] : ['Entry Level', 'Internship'];
       const qs = lv.map(l => 'level=' + encodeURIComponent(l)).join('&');
@@ -126,6 +216,12 @@
         id: 'mu:' + x.id, title: x.name, company: x.company?.name || '', location: (x.locations || []).map(l => l.name).slice(0, 2).join(' · '),
         url: x.refs?.landing_page, posted: toDay(x.publication_date), text: toText(x.contents), source: 'The Muse'
       }));
+    },
+    async github(p) {
+      const want = p.level === 'intern' ? ['intern'] : p.level === 'newgrad' || p.level === 'entry' ? ['newgrad'] : ['newgrad', 'intern'];
+      const res = await Promise.allSettled(want.map(w => githubList(w, p)));
+      if (res.every(r => r.status === 'rejected')) throw res[0].reason;
+      return res.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
     },
     async remotive(p) {
       const q = encodeURIComponent((p.roles[0] || 'software'));
@@ -142,7 +238,9 @@
   const SCAM = /(pay (a|the) (fee|deposit)|training fee|registration fee|send (you )?a check|cashier'?s check|purchase (your own )?equipment and (be|get) reimbursed|interview (via|on|over) (telegram|whatsapp|google hangouts)|contact (us )?on (telegram|whatsapp)|wire transfer|crypto(currency)? payment|no experience.{0,40}\$\d{3,}.{0,20}(per|a) (day|week)|work from home.{0,40}\$\d{3,}.{0,20}(per|a) day)/i;
   const SOURCE_INFO = [
     { id: 'companies', name: 'Company career boards', url: 'https://www.greenhouse.com', trust: 'Direct from employer',
-      about: 'Official job boards that companies run themselves on Greenhouse, Lever and Ashby (used by Stripe, Airbnb, OpenAI, Ramp and thousands more). Every posting comes straight from the employer.' },
+      about: 'Official careers sites companies run themselves on Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Workable, BambooHR and Recruitee (used by NVIDIA, Stripe, OpenAI, SpaceX and thousands more). Every posting comes straight from the employer.' },
+    { id: 'github', name: 'New-grad & internship lists (GitHub)', url: 'https://github.com/SimplifyJobs/New-Grad-Positions', trust: 'Community-verified',
+      about: 'The open-source SimplifyJobs lists that most CS students use, updated daily by Simplify and student contributors. Every entry links to the employer\'s own application page.' },
     { id: 'themuse', name: 'The Muse', url: 'https://www.themuse.com', trust: 'Curated job site',
       about: 'A well-known career site that partners directly with employers. Strong for internships and entry-level roles, mostly in the US.' },
     { id: 'remotive', name: 'Remotive', url: 'https://remotive.com', trust: 'Hand-reviewed remote board',
@@ -150,6 +248,18 @@
   ];
 
   /* ---------- scoring ---------- */
+  function roleCategories(roles) {
+    const out = new Set();
+    for (const r of roles.map(norm)) {
+      if (/data|machine learning|\bml\b|\bai\b|research|analyst|scientist/.test(r)) out.add('AI/ML/Data');
+      if (/software|frontend|backend|full stack|developer|mobile|ios|android|devops|reliability|security|qa|engineer/.test(r) && !/hardware|electrical|mechanical/.test(r)) out.add('Software');
+      if (/product manager|product management|\bpm\b|designer|ux|ui/.test(r)) out.add('Product');
+      if (/hardware|electrical|embedded|mechanical|fpga/.test(r)) out.add('Hardware');
+      if (/quant/.test(r)) out.add('Quant');
+    }
+    return out;
+  }
+
   function score(job, p, skillSet) {
     const title = job.title || '';
     const nt = norm(title);
@@ -158,7 +268,10 @@
 
     // role fit (title)
     const roleHit = p.roles.find(r => nt.includes(norm(r)));
+    const wantCats = roleCategories(p.roles);
+    const catHit = job.category && wantCats.has(job.category);
     if (roleHit) { s += 42; why.push('Role match'); }
+    else if (catHit) { s += 30; why.push(job.category + ' role'); }
     else {
       const words = new Set(p.roles.flatMap(r => norm(r).split(' ')).filter(w => w.length > 2 && !['engineer', 'analyst', 'manager'].includes(w)));
       const partial = nt.split(' ').some(w => words.has(w));
@@ -166,9 +279,15 @@
       if (partial) s += 24; else if (generic) s += 14;
     }
 
+    // category fit (GitHub lists tag each role)
+    if (job.category && wantCats.size) s += catHit ? 10 : -14;
+
     // level fit
     const lvl = LEVELS[p.level] || LEVELS.any;
-    if (p.level !== 'any') {
+    if (job.curated) {
+      if (SENIOR.test(title)) s -= 45;
+      s += 20; why.push(job.curated === 'intern' ? 'Internship list' : 'New-grad list');
+    } else if (p.level !== 'any') {
       if (SENIOR.test(title)) s -= 45;
       if (p.level === 'intern' && !INTERN.test(title)) s -= 25;
       if ((p.level === 'newgrad' || p.level === 'entry') && INTERN.test(title)) s -= 20;
@@ -178,7 +297,9 @@
     // skills overlap (title + description)
     const hay = title + ' ' + (job.text || '').slice(0, 12000);
     const matched = SKILLS.filter(k => skillSet.has(k.label) && k.re.test(hay)).map(k => k.label);
-    s += Math.min(38, matched.length * 6.5);
+    // Curated lists have no description: give neutral skill credit instead of zero
+    if (!job.text) s += job.curated ? 15 : 12;
+    else s += Math.min(38, matched.length * 6.5);
 
     // location
     const locs = p.locations.split(/[,;]/).map(x => x.trim().toLowerCase()).filter(Boolean);
@@ -188,6 +309,10 @@
       if (locs.some(l => jl.includes(l)) || (remote && p.remoteOk)) s += 6;
       else if (jl) s -= 18;
     } else if (remote && p.remoteOk) s += 3;
+
+    // work authorization
+    // (restricted jobs are hidden by the display filter, not scored down, so turning the filter off brings them back)
+    if (p.visa === 'need' && job.visa === 'yes') { s += 8; why.push('Sponsors visa'); }
 
     return { score: Math.max(0, Math.min(99, Math.round(s))), matched, why };
   }
@@ -204,26 +329,26 @@
   async function refresh(state, opts = {}) {
     const p = state.profile;
     const prev = (await global.Frost.getKey(FEED_KEY)) || { items: [] };
-    const prevIds = new Set((prev.items || []).map(x => x.id).concat(prev.seen || []));
     const skillSet = new Set(p.skills);
     const roles = p.roles.length ? p.roles : guessRoles(p.resumeText);
     const prof = { ...p, roles };
 
     const tasks = [
-      ...p.companies.filter(c => SOURCES[c.ats]).map(c => ({ name: c.name, run: () => SOURCES[c.ats](c) })),
-      ...['themuse', 'remotive'].filter(k => p.sources[k]).map(k => ({ name: { themuse: 'The Muse', remotive: 'Remotive' }[k], run: () => SOURCES[k](prof) }))
+      ...p.companies.filter(c => SOURCES[c.ats]).map(c => ({ name: c.name, run: () => SOURCES[c.ats](c, prof) })),
+      ...['github', 'themuse', 'remotive'].filter(k => p.sources[k]).map(k => ({ name: { github: 'GitHub lists', themuse: 'The Muse', remotive: 'Remotive' }[k], run: () => SOURCES[k](prof) }))
     ];
     const results = await mapLimit(tasks, 4, t => t.run());
     const status = {};
     let raw = [];
+    const errors = {};
     results.forEach((r, i) => {
       status[tasks[i].name] = r.ok ? r.v.length : 'error';
       if (r.ok) raw = raw.concat(r.v);
+      else errors[tasks[i].name] = String(r.e && (r.e.name === 'AbortError' ? 'timed out' : r.e.message) || 'failed').slice(0, 80);
     });
 
     const cutoff = new Date(Date.now() - (p.maxAgeDays || 14) * 864e5).toISOString().slice(0, 10);
     const hidden = new Set(p.hidden || []);
-    const savedLinks = new Set(state.jobs.map(j => j.link));
     const seen = new Set();
     const items = [];
     let flagged = 0;
@@ -234,19 +359,40 @@
       const dedupe = norm(j.company + ' ' + j.title + ' ' + j.location);
       if (seen.has(dedupe)) continue;
       seen.add(dedupe);
+      j.visa = global.FrostJobs ? global.FrostJobs.classifyVisa(j.text, j.sponsorField) : '';
       const sc = score(j, prof, skillSet);
       if (sc.score < 30) continue;
       items.push({
         id: j.id, title: j.title, company: j.company, location: j.location, url: j.url, posted: j.posted, salary: j.salary || '',
-        source: j.source, score: sc.score, matched: sc.matched.slice(0, 6), why: sc.why, isNew: !prevIds.has(j.id), saved: savedLinks.has(j.url)
+        source: j.source, score: sc.score, matched: sc.matched.slice(0, 6), why: sc.why, category: j.category || '', visa: j.visa || ''
       });
     }
-    items.sort((a, b) => b.score - a.score || (b.posted || '').localeCompare(a.posted || ''));
-    const top = items.slice(0, 150);
+    // ---- merge into the archive: nothing is lost on refresh ----
+    const Fr = global.Frost;
+    const today = Fr.dayKey();
+    const arch = new Map((prev.items || []).map(x => [x.id, { firstSeen: today, lastSeen: today, ...x, isNew: false }]));
+    let added = 0;
+    for (const it of items) {
+      const old = arch.get(it.id);
+      if (old) Object.assign(old, it, { firstSeen: old.firstSeen, lastSeen: today, isNew: false, opened: old.opened });
+      else { arch.set(it.id, { ...it, firstSeen: today, lastSeen: today, isNew: true }); added++; }
+    }
+    const keep = p.keepDays || 30;
+    const tracked = new Set(state.jobs.map(j => j.link));
+    let all = [...arch.values()].filter(x => !hidden.has(x.id))
+      .filter(x => x.lastSeen >= Fr.addDays(today, tracked.has(x.url) ? -90 : -keep));
+    // cap the inbox so it never overflows: best + newest first
+    // keep variety: at most 25 roles per company, 500 total
+    const perCo = {};
+    const inbox = all.filter(x => !tracked.has(x.url))
+      .sort((a, b) => b.score - a.score || (b.firstSeen || '').localeCompare(a.firstSeen || ''))
+      .filter(x => { const k = norm(x.company); perCo[k] = (perCo[k] || 0) + 1; return perCo[k] <= 25; })
+      .slice(0, 500);
+    all = [...inbox, ...all.filter(x => tracked.has(x.url))];
     const feed = {
-      updated: new Date().toISOString(), scanned: raw.length, flagged, status, items: top,
-      seen: [...new Set([...(prev.seen || []), ...(prev.items || []).map(x => x.id)])].slice(-3000),
-      newCount: top.filter(x => x.isNew && x.score >= 55).length, manual: !!opts.manual
+      updated: new Date().toISOString(), day: today, scanned: raw.length, flagged, status, errors, added, items: all,
+      kept: items.length, keptBySource: items.reduce((o, x) => { const k = /GitHub/.test(x.source) ? 'GitHub lists' : /Muse/.test(x.source) ? 'The Muse' : /Remotive/.test(x.source) ? 'Remotive' : x.company; o[k] = (o[k] || 0) + 1; return o; }, {}),
+      newCount: all.filter(x => x.isNew && x.score >= 55).length, manual: !!opts.manual
     };
     await global.Frost.setKey(FEED_KEY, feed);
     return feed;
@@ -255,9 +401,9 @@
   /* ---------- follow a company from any of its job links ---------- */
   function companyFromLink(url) {
     const info = global.FrostJobs && global.FrostJobs.fromUrl(url);
-    if (info && ['greenhouse', 'lever', 'ashby'].includes(info.ats) && info.atsCompany) return { ats: info.ats, slug: info.atsCompany, name: info.company };
+    if (info && SOURCES[info.ats] && info.atsCompany && !['themuse', 'remotive', 'github'].includes(info.ats)) return { ats: info.ats, slug: info.atsCompany, name: info.company };
     return null;
   }
 
-  global.FrostFeed = { FEED_KEY, SOURCE_INFO, SKILLS, LEVELS, extractSkills, guessRoles, score, refresh, companyFromLink, toText, SOURCES };
+  global.FrostFeed = { FEED_KEY, SOURCE_INFO, roleCategories, SKILLS, LEVELS, extractSkills, guessRoles, score, refresh, companyFromLink, toText, SOURCES };
 })(typeof window !== 'undefined' ? window : globalThis);

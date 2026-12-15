@@ -48,8 +48,9 @@
     const tasks = F.tasksForDay(state, t);
     const b = F.breakInfo(state);
     const name = state.settings.name;
-    const breakTxt = b.phase === 'during' ? `❄ ${b.left} day${b.left === 1 ? '' : 's'} of break left`
-      : b.phase === 'before' ? `❄ break starts in ${b.untilStart}d` : '❄ break complete';
+    const P = F.periodOf(state);
+    const breakTxt = b.phase === 'during' ? `${P.emoji} ${b.left} day${b.left === 1 ? '' : 's'} left`
+      : b.phase === 'before' ? `${P.emoji} starts in ${b.untilStart}d` : `${P.emoji} complete`;
     const msg = p.total === 0 ? 'Add something small to start.' : p.pct === 100 ? 'Everything done. Go enjoy the snow ☃️'
       : p.pct >= 50 ? 'Over halfway. Keep it rolling!' : 'One check at a time.';
     const goals = state.goals.map(g => ({ g, cur: F.goalCurrent(state, g) })).filter(x => x.cur < x.g.target).slice(0, 2);
@@ -66,7 +67,7 @@
 
       <section class="card hero">
         ${ring(p.pct)}
-        <div class="hero-txt"><b>${p.done} of ${p.total} done today</b><span>${msg}</span></div><span class="pill">${breakTxt.replace(' of break', '')}</span>
+        <div class="hero-txt"><b>${p.done} of ${p.total} done today</b><span>${msg}</span></div><span class="pill" title="${esc(P.name)}">${breakTxt}</span>
       </section>
 
       <section class="card">
@@ -79,7 +80,7 @@
           }).join('')}
           ${state.habits.length && tasks.length ? '<li class="sep"></li>' : ''}
           ${tasks.map(x => `<li class="item${x.done ? ' is-done' : ''}"><button class="check" data-act="task" data-id="${x.id}" aria-label="Toggle task">${CHECK}</button>
-            <span class="prio prio-${x.priority || 'med'}"></span><span class="title">${esc(x.title)}</span>${x.via === 'claude' ? '<span class="tag tag-ai" title="From Claude">🤖</span>' : ''}</li>`).join('')}
+            <span class="prio prio-${x.priority || 'med'}"></span><span class="title">${esc(x.title)}</span>${x.via ? `<span class="tag tag-ai" title="From ${esc(x.via === 'claude' ? 'Claude' : x.via)}">🤖</span>` : ''}</li>`).join('')}
           ${!state.habits.length && !tasks.length ? '<li class="empty">Nothing yet. Add your first task ↓</li>' : ''}
         </ul>
         <form class="quick" id="quick">
@@ -115,7 +116,8 @@
       <div class="detect-top">
         <span class="logo" style="--h:${hue(f.company)}">${esc((f.company || f.role || '?')[0].toUpperCase())}</span>
         <div class="detect-txt"><small>${saved ? 'Saved in your tracker · ' + esc(label) : 'Job on this page'}</small>
-          <b>${esc(f.role || 'Untitled role')}</b><span>${esc([f.company, f.location].filter(Boolean).join(' · '))}</span></div>
+          <b>${esc(f.role || 'Untitled role')}</b><span>${esc([f.company, f.location].filter(Boolean).join(' · '))}</span>
+          ${detected.extra.visa ? `<em class="tag visa-${detected.extra.visa}">${FJ.VISA_LABEL[detected.extra.visa]}</em>` : ''}</div>
       </div>
       <div class="detect-btns">${saved
         ? `<button class="btn btn-sm" data-act="open" data-id="#jobs">View in tracker</button>${saved.status === 'wishlist' ? '<button class="btn btn-sm btn-primary" data-act="saveJob" data-id="applied">I applied ✓</button>' : ''}`
@@ -157,15 +159,15 @@
       j = {
         id: uid(), company: f.company || 'Unknown company', role: f.role || 'Untitled role', status,
         location: f.location, applied: status === 'wishlist' ? '' : dayKey(), followUp: status === 'wishlist' ? '' : F.addDays(dayKey(), 7),
-        source: f.source, salary: f.salary, link: f.link,
+        source: f.source, salary: f.salary, link: f.link, visa: x.visa || '',
         notes: [x.type && x.type[0].toUpperCase() + x.type.slice(1), x.posted && 'Posted ' + F.fmtShort(x.posted)].filter(Boolean).join(' · '),
         updated: now
       };
       state.jobs.push(j);
     }
     commit();
-    toast(status === 'wishlist' ? 'Saved to wishlist ☆' : 'Logged! Follow-up set for next week 🚀');
-    if (status !== 'wishlist') confetti();
+    if (status === 'wishlist') toast('Saved to wishlist ☆');
+    else FrostCheer.forStatus(state, status, j, { compact: true });
   }
 
   function toast(msg) {

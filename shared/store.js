@@ -32,6 +32,33 @@
     { id: 'sakura',   name: 'Sakura Latte',   dark: false, swatch: ['#fbf3f1', '#db2777', '#b45309'] }
   ];
 
+  /* ---------- seasons: winter break, semesters, summer, or your own ---------- */
+  const PERIODS = [
+    { id: 'winter', name: 'Winter Break', emoji: '❄️', fx: 'snow', from: [12, 15], to: [1, 18], theme: 'frost' },
+    { id: 'spring', name: 'Spring Semester', emoji: '🌸', fx: '🌸', from: [1, 20], to: [5, 10], theme: 'sakura' },
+    { id: 'summer', name: 'Summer Break', emoji: '☀️', fx: '✨', from: [5, 15], to: [8, 20], theme: 'snowday' },
+    { id: 'fall', name: 'Fall Semester', emoji: '🍂', fx: '🍂', from: [8, 25], to: [12, 14], theme: 'cocoa' },
+    { id: 'custom', name: 'My Season', emoji: '⭐', fx: '' }
+  ];
+  // Current (or next) occurrence of a preset's dates.
+  function presetDates(id, today = new Date()) {
+    const p = PERIODS.find(x => x.id === id);
+    if (!p || !p.from) return null;
+    const y = today.getFullYear();
+    for (const start of [y - 1, y, y + 1]) {
+      const a = new Date(start, p.from[0] - 1, p.from[1]);
+      const endYear = p.to[0] < p.from[0] ? start + 1 : start;
+      const b = new Date(endYear, p.to[0] - 1, p.to[1]);
+      if (b >= new Date(today.getFullYear(), today.getMonth(), today.getDate())) return { start: dayKey(a), end: dayKey(b) };
+    }
+    return null;
+  }
+  const periodOf = st => {
+    const s = (st && st.settings && st.settings.period) || {};
+    const base = PERIODS.find(x => x.id === s.preset) || PERIODS[0];
+    return { ...base, name: s.name || base.name, emoji: s.emoji || base.emoji, fx: s.preset === 'custom' ? (s.emoji || '⭐') : base.fx };
+  };
+
   const STATUSES = [
     { id: 'wishlist',   label: 'Wishlist',   color: 'faint' },
     { id: 'applied',    label: 'Applied',    color: 'c1' },
@@ -55,10 +82,10 @@
       ({ id: uid(), title, emoji, category, target, current: 0, unit, due: breakEnd, created: t, notes: '', ...extra });
     return {
       version: 1,
-      settings: { name: '', breakStart: t, breakEnd, theme: 'frost', accent: '', jobsView: 'board', snow: true },
+      settings: { name: '', breakStart: t, breakEnd, period: { preset: 'winter', name: 'Winter Break', emoji: '❄️' }, theme: 'frost', accent: '', jobsView: 'board', snow: true },
       habits: [h('Apply to 2 jobs', '💼'), h('Solve 1 coding problem', '🧩'), h('Move for 30 minutes', '🏃'), h('Read 20 pages', '📚')],
       habitLog: {},
-      tasks: [task('Load Frostbyte into Chrome', 'high'), task('Write down my winter break goals', 'med'), task('Push this project to GitHub', 'low')],
+      tasks: [task('Load Frostbyte into Chrome', 'high'), task('Write down my goals for this season', 'med'), task('Push this project to GitHub', 'low')],
       goals: [
         goal('Send 40 job applications', '🚀', 'Career', 40, 'applications', { auto: 'jobs' }),
         goal('Solve 50 coding problems', '🧠', 'Learning', 50, 'problems'),
@@ -68,8 +95,8 @@
       jobs: [],
       activity: [],
       profile: {
-        resumeText: '', resumeName: '', skills: [], roles: [], level: 'student', locations: '', remoteOk: true, maxAgeDays: 14,
-        sources: { themuse: true, remotive: true },
+        resumeText: '', resumeName: '', skills: [], roles: [], level: 'student', visa: 'any', locations: '', remoteOk: true, maxAgeDays: 14,
+        sources: { github: true, themuse: true, remotive: true }, keepDays: 30,
         companies: [
           { ats: 'greenhouse', slug: 'stripe', name: 'Stripe' },
           { ats: 'greenhouse', slug: 'figma', name: 'Figma' },
@@ -238,7 +265,7 @@
   const nudge = () => NUDGES[(new Date().getDate()) % NUDGES.length];
 
   global.Frost = {
-    KEY, hasChrome, THEMES, STATUSES, CATEGORIES,
+    KEY, hasChrome, THEMES, STATUSES, CATEGORIES, PERIODS, presetDates, periodOf,
     load, save, subscribe, migrate, defaults, applyTheme, getKey, setKey, onKey,
     dayKey, parseDay, addDays, diffDays, uid, esc, fmtShort,
     habitDone, toggleHabit, streak, tasksForDay, dayScore, todayProgress,
